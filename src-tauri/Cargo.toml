@@ -1,6 +1,6 @@
 [package]
 name = "water-reminder"
-version = "0.1.0"
+version = "0.1.1"
 description = "提个醒"
 edition = "2021"
 
