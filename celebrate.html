@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>目标达成</title>
+    <style>
+      /* 整页透明：窗口本身是透明的全屏窗口，只有粒子和文字是可见的 */
+      html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+      /* 中央的大 🎉 和文字用 CSS 动画：由合成器处理，不占用 JS 主线程，也不用每帧重绘 */
+      .stage { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
+      .burst { font-size: 22vmin; line-height: 1; opacity: 0; will-change: transform, opacity;
+        font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+        animation: burst 0.62s cubic-bezier(0.2, 0.8, 0.3, 1) forwards; position: absolute; }
+      @keyframes burst {
+        0%   { opacity: 0; transform: scale(0) rotate(-24deg); }
+        40%  { opacity: 1; transform: scale(1.25) rotate(8deg); }
+        62%  { opacity: 1; transform: scale(1) rotate(-4deg); }
+        72%  { opacity: 1; transform: scale(1) rotate(5deg) translateX(-4px); }
+        84%  { opacity: 1; transform: scale(1.04) rotate(-5deg) translateX(4px); }
+        100% { opacity: 0; transform: scale(1.7) rotate(0deg); }
+      }
+      .msg { text-align: center; color: #fff; opacity: 0; will-change: transform, opacity;
+        font-family: "LXGW WenKai", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+        -webkit-text-stroke: 0.18em rgba(15, 30, 80, 0.75); paint-order: stroke fill;
+        text-shadow: 0 0.06em 0.3em rgba(0, 0, 0, 0.45);
+        animation: msg 3.3s 0.75s ease-out forwards; }
+      .msg .l1 { font-size: max(26px, 4.5vmin); font-weight: 700; }
+      .msg .l2 { margin-top: 0.4em; font-size: max(15px, 2.5vmin); font-weight: 600; }
+      @keyframes msg {
+        0%   { opacity: 0; transform: translateY(24px); }
+        12%  { opacity: 1; transform: translateY(0); }
+        78%  { opacity: 1; transform: translateY(0); }
+        100% { opacity: 0; transform: translateY(-8px); }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div class="stage">
+      <div class="burst">🎉</div>
+      <div class="msg"><div class="l1">今日喝水目标达成！</div><div class="l2" id="l2"></div></div>
+    </div>
+    <script type="module" src="/src/celebrate.js"></script>
+  </body>
+</html>

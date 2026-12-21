@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schema/desktop-schema.json",
+  "identifier": "default",
+  "description": "\u8bbe\u7f6e\u7a97\u53e3\u4e0e\u63d0\u9192\u7a97\u53e3\u7684\u57fa\u7840\u6743\u9650",
+  "windows": [
+    "main",
+    "reminder"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-set-size",
+    "core:window:allow-set-resizable",
+    "core:window:allow-set-background-color",
+    "core:window:allow-set-min-size",
+    "core:window:allow-set-max-size",
+    "core:window:allow-hide",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-title"
+  ]
+}

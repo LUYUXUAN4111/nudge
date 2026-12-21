@@ -1,0 +1,16 @@
+/* 霞鹜文楷（LXGW WenKai，SIL OFL 1.1 开源协议）。已裁剪为常用汉字 + ASCII 子集，随程序打包，所有电脑显示一致。
+   500 覆盖常规/中等字重，700 覆盖半粗/粗体。 */
+@font-face {
+  font-family: 'LXGW WenKai';
+  font-style: normal;
+  font-weight: 100 599;
+  font-display: block;
+  src: url('./fonts/wenkai-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'LXGW WenKai';
+  font-style: normal;
+  font-weight: 600 900;
+  font-display: block;
+  src: url('./fonts/wenkai-700.woff2') format('woff2');
+}
