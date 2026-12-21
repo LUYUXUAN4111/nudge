@@ -41,7 +41,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: '提个醒 ${{ github.ref_name }}'
+          releaseName: 'Nudge ${{ github.ref_name }}'
           releaseBody: '更新内容见提交记录。已安装的程序会在启动后自动提示更新。'
           releaseDraft: false
           prerelease: false

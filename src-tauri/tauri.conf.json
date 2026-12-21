@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "提个醒",
+  "productName": "Nudge",
   "version": "0.1.0",
   "identifier": "com.water.reminder",
   "build": {
