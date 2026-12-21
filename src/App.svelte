@@ -107,6 +107,11 @@
     await reload()
     loadMonitors()
     loadReminders()
+    winFocused = await appWindow.isFocused().catch(() => true)
+    unlistenFocus = await appWindow.onFocusChanged(({ payload }) => {
+      winFocused = payload
+      if (payload) loadEtas()
+    })
     etaTimer = setInterval(loadEtas, 3000)
     tickTimer = setInterval(() => (nowMs = Date.now()), 1000)
     ready = true
@@ -129,6 +134,7 @@
   })
   onDestroy(() => {
     unlisten?.()
+    unlistenFocus?.()
     unlistenReminders?.()
     unlistenProgress?.()
     clearTimeout(updTimer)
@@ -269,6 +275,9 @@
   let syncedAt = $state(Date.now())
   let nowMs = $state(Date.now())
   let etaTimer, tickTimer
+  // 窗口没有焦点（藏在托盘、最小化、被别的窗口盖住）时暂停所有循环动画，省 CPU/GPU
+  let winFocused = $state(true)
+  let unlistenFocus
   const loadEtas = async () => {
     try {
       const [e, u] = await Promise.all([invoke('reminder_etas'), invoke('usage_secs')])
@@ -451,7 +460,7 @@
             </li>
 {/snippet}
 
-<main style="--z: {zoom}">
+<main style="--z: {zoom}" class:still={!winFocused}>
   <header data-tauri-drag-region bind:this={headerEl}>
     <div class="brand" data-tauri-drag-region><img class="logo" src={logoUrl} alt="" draggable="false" /> {t('appName')}</div>
     <!-- 保存提示：标题栏中间的小胶囊，不占布局空间 -->
@@ -843,6 +852,8 @@
   .water::before { border-radius: 43%; background: linear-gradient(180deg, rgba(61,123,255,0.5), rgba(34,184,240,0.4)); }
   .water::after { border-radius: 39%; background: rgba(34,211,238,0.28); animation-duration: 15s; animation-direction: reverse; }
   @keyframes wave { to { transform: rotate(360deg); } }
+  .water::before, .water::after { will-change: transform; }
+  main.still :global(*), main.still :global(*::before), main.still :global(*::after) { animation-play-state: paused !important; }
   .readout { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .big { font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
   .big.long { font-size: 36px; }

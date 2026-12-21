@@ -1,29 +1,49 @@
-# Nudge · 提个醒
+# 提个醒 · Nudge
 
 [简体中文](README.md) | **English**
 
-A lightweight reminder app that lives in your system tray (Windows, with macOS in mind), built with Tauri 2 + Svelte 5.
-It tracks how long you have been at the computer and slides a small card in from the screen edge when it is time: drink water, stand up, rest your eyes, clock out…
+A resident desktop reminder utility (Windows, macOS-friendly) built with Tauri 2 + Svelte 5.
+It tracks how long you have been at the computer and, when it is time, slides a small card in from the edge of your screen: drink water, stand up, rest your eyes, clock out...
 
 <p align="center">
-  <img src="docs/img/en-main.png" width="300" alt="Main window" />
-  <img src="docs/img/en-new.png" width="300" alt="New reminder" />
-  <img src="docs/img/en-settings.png" width="300" alt="Settings" />
+  <img src="docs/img/main.png" width="320" alt="Main window" />
 </p>
 
 ## Features
 
-- **Three kinds of reminders**: interval (after a stretch of computer use), scheduled (daily or on chosen weekdays), and one-time (specific date and time, archived automatically afterwards).
-- **Daily goal**: give an interval reminder a target (e.g. 8 glasses of water a day). Tap "done" to count; once reached you are left alone until tomorrow, with a small celebration.
+### Three kinds of reminders, one list
+
+- **Interval**: remind after a stretch of computer use (resets when you are away or monitoring is paused).
+- **Scheduled**: every day or on chosen weekdays at a set time.
+- **One-time**: once at a set date and time, then archived automatically.
+
+The list has "All / Interval / Scheduled / One-time" tabs, and each item shows a live countdown and progress bar. Interval reminders can have a **daily goal** (for example 8 glasses of water): tap "Done" to count, and once you hit the goal it stays quiet for the day.
+
+### Adding a reminder
+
+Tap "Add" in the top right, pick a type, write a title, choose an icon and set the time, then save. The demo below creates a one-time reminder: pick a date and time, save, and it shows up under the "One-time" tab.
+
+<p align="center">
+  <img src="docs/img/list.gif" width="320" alt="Adding a one-time reminder" />
+</p>
+
+### Lives in the tray, pops up when due
+
+Closing the window keeps it running in the tray. When a reminder is due, a small card slides in from your chosen screen edge: tap the button to mark it done (and count it), or snooze it for 10 minutes.
+
+<p align="center">
+  <img src="docs/img/remind.gif" width="420" alt="Reminder popup" />
+</p>
+
+### More
+
 - **Away detection**: the timer resets after you have been idle or locked the screen for too long. Set it globally, or override it per reminder (the per-reminder setting wins).
 - **Do not disturb in fullscreen**: reminders wait during fullscreen apps, games, presentations and videos, and fullscreen counts as being present.
 - **Reminder position**: drag the card anywhere and pick the monitor; global setting with per-reminder override.
+- **Archive**: finished one-time reminders are archived, can be cleared in one click, or auto-deleted after N days.
 - **Sound**: five synthesized tones with volume control and preview.
-- **Reminder list**: All / Interval / Scheduled / One-time tabs with live countdowns and progress bars, plus how long you have been at the computer.
-- **Archive**: finished one-time reminders are archived, can be cleared in one click, and optionally auto-deleted after N days.
-- **Look and feel**: dark mode, three font sizes, bundled LXGW WenKai font.
 - **Languages**: 简体中文, 繁體中文, English, 日本語, 한국어, Français, Deutsch, Русский, Español, Português, or follow the system.
-- **Tray, launch at login, auto update** (checks GitHub Releases; installs only when you click "Update now").
+- **Launch at login, auto update** (checks GitHub Releases; installs only when you click "Update now").
 
 ## Download
 
