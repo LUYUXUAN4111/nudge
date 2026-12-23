@@ -20,6 +20,17 @@
   const cIcon = new URLSearchParams(location.search).get('icon') ?? ''
   const cAction = new URLSearchParams(location.search).get('action') ?? ''
   const cSnooze = new URLSearchParams(location.search).get('snooze') ?? '10'
+  // 为什么现在提醒：间隔提醒带累计分钟数和当前时刻，定时/一次性带设定的时间
+  const why = new URLSearchParams(location.search).get('why') ?? ''
+  const now = new Date().toTimeString().slice(0, 5)
+  const at = new URLSearchParams(location.search).get('at') ?? now
+  const n = new URLSearchParams(location.search).get('n') ?? ''
+  const whyText =
+    why === 'interval' ? `${now} · ${t('whyInterval', { n })}`
+    : why === 'snooze' ? `${now} · ${t('whySnooze')}`
+    : why === 'daily' ? t('whyDaily', { time: at })
+    : why === 'once' ? t('whyOnce', { time: at })
+    : ''
   let leaving = $state(false)
 
   // 先播放滑出动画，再通知后端关闭窗口
@@ -43,6 +54,7 @@
       {/if}
     </div>
     <h1 class="custom">{cTitle}</h1>
+    {#if whyText}<span class="why">{whyText}</span>{/if}
     {#if cBody}<p class="body">{cBody}</p>{/if}
     <div class="actions">
       <button class="primary" onclick={() => dismiss(false)}>{cAction || t('gotIt')}</button>
@@ -58,7 +70,7 @@
   /* 透明窗口四周留白用来放阴影，阴影必须完全落在留白内，否则会被窗口边缘裁成方块 */
   .stage.transparent { padding: 36px; }
   main {
-    height: 100%; border-radius: 24px; padding: 22px 24px 18px; text-align: center;
+    height: 100%; border-radius: 24px; padding: 16px 24px 14px; text-align: center;
     display: flex; flex-direction: column; align-items: center;
     background:
       radial-gradient(260px 160px at 50% -10%, var(--bg-glow-1), transparent 70%),
@@ -73,16 +85,19 @@
   main.dir-bottom { --enter: in-bottom; --leave: out-bottom; }
   main.dir-center { --enter: pop; --leave: out-center; }
   main.leaving { animation: var(--leave) 0.26s cubic-bezier(0.5, 0, 0.75, 0) both; }
-  .drop-wrap { position: relative; width: 64px; height: 64px; display: grid; place-items: center; }
-  .drop { width: 52px; height: 52px; object-fit: contain; pointer-events: none; animation: bob 2.6s ease-in-out infinite; filter: drop-shadow(0 6px 10px rgba(61, 123, 255, 0.35)); }
-  .drop.emoji { width: auto; height: auto; font-size: 38px; line-height: 1; }
+  .drop-wrap { flex: none; position: relative; width: 56px; height: 56px; display: grid; place-items: center; }
+  .drop { width: 46px; height: 46px; object-fit: contain; pointer-events: none; animation: bob 2.6s ease-in-out infinite; filter: drop-shadow(0 6px 10px rgba(61, 123, 255, 0.35)); }
+  .drop.emoji { width: auto; height: auto; font-size: 34px; line-height: 1; }
   h1.custom { max-width: 100%; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  p.body { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  /* 内容太长时在这里滚动，按钮不会被挤出卡片 */
+  p.body { max-width: 100%; min-height: 0; overflow-y: auto; scrollbar-width: none; overflow-wrap: anywhere; white-space: pre-wrap; }
+  h1, .why { flex: none; }
+  .why { margin-bottom: 4px; padding: 2px 10px; border-radius: 999px; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text-soft); background: var(--chip); }
   .ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: ripple 2.6s ease-out infinite; }
   .r2 { animation-delay: 1.3s; }
   h1 { margin: 6px 0 4px; font-size: 21px; font-weight: 700; letter-spacing: 0.3px; }
   p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--text-soft); }
-  .actions { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+  .actions { flex: none; margin-top: auto; padding-top: 6px; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
   .primary { width: 100%; padding: 11px 0; border-radius: 14px; font-size: 15px; font-weight: 600; color: #fff;
     background: var(--accent-grad); box-shadow: 0 8px 20px rgba(61, 123, 255, 0.4); transition: transform 0.12s, filter 0.15s; }
   .primary:hover { filter: brightness(1.07); }

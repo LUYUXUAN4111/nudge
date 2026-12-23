@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, Theme, WebviewUrl, WebviewWindowBuilder,
     WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -51,6 +51,10 @@ struct Settings {
     sound_enabled: bool,
     sound: String,
     sound_volume: u32,
+    /// 外观："auto"=跟随系统，"light"=浅色，"dark"=深色
+    theme: String,
+    /// 达成每日目标时是否播放完成动画（单条间隔提醒可单独设置，优先）
+    celebrate: bool,
 }
 
 impl Default for Settings {
@@ -69,12 +73,14 @@ impl Default for Settings {
             sound_enabled: true,
             sound: "chime".into(),
             sound_volume: 60,
+            theme: "auto".into(),
+            celebrate: true,
         }
     }
 }
 
 // 提醒卡片的逻辑尺寸。Windows 上窗口是透明的，四周留出 REMINDER_PAD 放阴影，所以窗口比卡片大一圈。
-const CARD_SIZE: (f64, f64) = (364.0, 304.0);
+const CARD_SIZE: (f64, f64) = (364.0, 270.0);
 #[cfg(windows)]
 const REMINDER_PAD: f64 = 36.0;
 #[cfg(not(windows))]
@@ -111,6 +117,9 @@ struct Reminder {
     action_label: String,
     /// 每日目标次数（仅 interval）。0 = 不设目标。点主按钮算完成一次，达成后今天不再提醒，次日自动恢复
     goal: u32,
+    /// 这条提醒单独的完成动画开关。celebrate_override 为 false 时跟随全局，为 true 时用 celebrate
+    celebrate_override: bool,
+    celebrate: bool,
     /// 这条提醒单独的"离开判定"。away_override 为 false 时跟随全局设置，为 true 时用下面两项（优先级更高）
     away_override: bool,
     /// 一次性提醒归档后自动删除：archive_override 为 true 时用 archive_days（0=从不），否则用全局设置
@@ -148,6 +157,8 @@ impl Default for Reminder {
             snooze_min: 10,
             action_label: String::new(),
             goal: 0,
+            celebrate_override: false,
+            celebrate: true,
             away_override: false,
             archive_override: false,
             archive_days: 30,
@@ -174,12 +185,26 @@ struct Fire {
     icon: String,
     snooze_min: u64,
     action_label: String,
+    /// 为什么现在提醒：拼在弹窗地址里的参数，文字由前端按语言生成
+    why: String,
     /// 单独的位置（x 比例, y 比例, 显示器）；None 用全局设置
     pos: Option<(f64, f64, String)>,
 }
 
+/// 按提醒类型给出默认的提醒原因
+fn why_of(r: &Reminder) -> String {
+    match r.kind.as_str() {
+        "interval" => why_interval(r.interval_min.max(1)),
+        kind => format!("&why={kind}&at={}", enc(&r.time)),
+    }
+}
+
+fn why_interval(mins: u64) -> String {
+    format!("&why=interval&n={mins}")
+}
+
 fn fire_of(r: &Reminder) -> Fire {
-    Fire { id: r.id.clone(), title: r.title.clone(), body: r.body.clone(), icon: r.icon.clone(), snooze_min: r.snooze_min, action_label: r.action_label.clone(),
+    Fire { id: r.id.clone(), title: r.title.clone(), body: r.body.clone(), icon: r.icon.clone(), snooze_min: r.snooze_min, action_label: r.action_label.clone(), why: why_of(r),
         pos: r.pos_override.then(|| (r.pos_x, r.pos_y, r.monitor.clone())) }
 }
 
@@ -432,13 +457,14 @@ fn open_popup(app: &AppHandle, spec: Fire, preview: bool) {
         // Windows 上用透明窗口 + 前端圆角卡片；其他平台保持普通不透明窗口
         let preview_q = if is_real { "" } else { "&preview=1" };
         let spec_q = format!(
-            "&rid={}&title={}&body={}&icon={}&snooze={}&action={}",
+            "&rid={}&title={}&body={}&icon={}&snooze={}&action={}{}",
             enc(&spec.id),
             enc(&spec.title),
             enc(&spec.body),
             enc(&spec.icon),
             spec.snooze_min,
-            enc(&spec.action_label)
+            enc(&spec.action_label),
+            spec.why
         );
         #[cfg(windows)]
         let url = format!("reminder.html?dir={dir}&transparent=1&lang={ui_lang}{preview_q}{spec_q}");
@@ -457,6 +483,7 @@ fn open_popup(app: &AppHandle, spec: Fire, preview: bool) {
             .skip_taskbar(true)
             .focused(false)
             .visible_on_all_workspaces(true)
+            .theme(current_theme(&app))
             .center();
         #[cfg(windows)]
         let builder = builder.transparent(true).shadow(false);
@@ -503,6 +530,7 @@ fn show_celebration(app: &AppHandle, title: &str, cups: u32, goal: u32) {
             .skip_taskbar(true)
             .focused(false)
             .visible(false)
+            .theme(current_theme(&app))
             .transparent(true)
             .shadow(false)
             .build();
@@ -595,6 +623,7 @@ fn show_preview(app: &AppHandle) {
         icon: String::new(),
         snooze_min: 10,
         action_label: String::new(),
+        why: why_interval(45),
         pos: None,
     };
     open_popup(app, sample, true);
@@ -633,12 +662,31 @@ fn is_away(r: &Reminder, g_away: bool, g_limit_secs: u64, idle_secs: u64, locked
     on && (idle_secs >= limit || locked)
 }
 
+/// 这条提醒达标时要不要播放完成动画：单独设置了就看它自己的，否则跟随全局
+fn celebrate_on(r: &Reminder, global: bool) -> bool {
+    if r.celebrate_override { r.celebrate } else { global }
+}
+
+/// 设置里的外观选项对应的窗口主题；None 表示跟随系统
+fn theme_of(name: &str) -> Option<Theme> {
+    match name {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
+    }
+}
+
+fn current_theme(app: &AppHandle) -> Option<Theme> {
+    theme_of(&app.state::<AppState>().settings.lock().unwrap().theme)
+}
+
 /// 记一次完成 / 撤销一次。刚好达到目标的那一次会播放庆祝动画；达成后这条提醒今天不再打扰，次日自动恢复。
 fn adjust_count(app: &AppHandle, id: &str, delta: i32) {
     let (today, _, _) = platform::local_now();
     let mut celebrate: Option<(String, u32, u32)> = None;
     {
         let st = app.state::<AppState>();
+        let global_party = st.settings.lock().unwrap().celebrate;
         let mut list = st.reminders.lock().unwrap();
         let Some(r) = list.iter_mut().find(|r| r.id == id) else { return };
         if r.goal == 0 {
@@ -650,7 +698,7 @@ fn adjust_count(app: &AppHandle, id: &str, delta: i32) {
         }
         let before = r.count;
         r.count = if delta > 0 { r.count + 1 } else { r.count.saturating_sub(1) };
-        if delta > 0 && before < r.goal && r.count >= r.goal {
+        if delta > 0 && before < r.goal && r.count >= r.goal && celebrate_on(r, global_party) {
             celebrate = Some((r.title.clone(), r.count, r.goal));
         }
         write_reminders(app, &list);
@@ -703,7 +751,7 @@ fn tick_custom(app: &AppHandle, monitoring: bool, g_away: bool, g_limit: u64, id
             if let Some(&at) = rt.snoozed.get(&r.id) {
                 if now >= at && !dnd {
                     rt.snoozed.remove(&r.id);
-                    fires.push(fire_of(r));
+                    fires.push(Fire { why: "&why=snooze".into(), ..fire_of(r) });
                 }
                 continue;
             }
@@ -716,8 +764,10 @@ fn tick_custom(app: &AppHandle, monitoring: bool, g_away: bool, g_limit: u64, id
                     let c = rt.active.entry(r.id.clone()).or_insert(0);
                     *c += 1;
                     if *c >= r.interval_min.max(1) * 60 && !dnd {
+                        // 全屏免打扰压后过的话，实际累计时长会比设定的间隔长
+                        let why = why_interval(*c / 60);
                         *c = 0;
-                        fires.push(fire_of(r));
+                        fires.push(Fire { why, ..fire_of(r) });
                     }
                 }
                 "daily" => {
@@ -850,6 +900,9 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
     if !sound::NAMES.contains(&settings.sound.as_str()) || settings.sound_volume > 100 {
         return Err(tr(l, "无效的提示音设置", "Invalid sound settings").into());
     }
+    if !["auto", "light", "dark"].contains(&settings.theme.as_str()) {
+        return Err(tr(l, "无效的外观设置", "Invalid appearance setting").into());
+    }
     if settings.archive_days > 3650 {
         return Err(tr(l, "无效的自动删除天数", "Invalid auto-delete days").into());
     }
@@ -875,6 +928,7 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
 
     *state.settings.lock().unwrap() = settings;
     apply_tray_text(&app); // 语言可能变了
+    app.set_theme(current_theme(&app));
     Ok(())
 }
 
@@ -1027,6 +1081,7 @@ fn save_reminders(app: AppHandle, state: State<AppState>, list: Vec<Reminder>) -
         }
         if r.kind != "interval" {
             r.goal = 0;
+            r.celebrate_override = false;
             r.away_override = false;
         }
         let pos_ok = |v: f64| v.is_finite() && (0.0..=1.0).contains(&v);
@@ -1228,6 +1283,14 @@ fn preview_sound(sound: String, volume: u32) {
 }
 
 #[tauri::command]
+fn preview_celebration(app: AppHandle, title: Option<String>, goal: Option<u32>) {
+    // 编辑页传入这条提醒的标题和目标次数；设置页不传，用示例
+    let title = title.unwrap_or_else(|| trk(lang(&app), "waterTitle", "喝水", "Drink water").into());
+    let goal = goal.unwrap_or(8).clamp(1, 50);
+    show_celebration(&app, &title, goal, goal);
+}
+
+#[tauri::command]
 fn test_reminder(app: AppHandle) {
     show_preview(&app);
 }
@@ -1266,6 +1329,7 @@ pub fn run() {
             test_custom_reminder,
             reminder_etas,
             preview_sound,
+            preview_celebration,
             usage_secs
         ])
         .on_window_event(|window, event| {
@@ -1290,6 +1354,7 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             *app.state::<AppState>().settings.lock().unwrap() = load_settings(&handle);
+            handle.set_theme(current_theme(&handle));
             // 第一次运行（还没有提醒文件）时预置一条"喝水"提醒
             let first_run = reminders_path(&handle).is_some_and(|p| !p.exists());
             let mut list = load_reminders(&handle);
@@ -1359,6 +1424,17 @@ mod tests {
 
     fn interval(goal: u32, count: u32) -> Reminder {
         Reminder { kind: "interval".into(), goal, count, ..Default::default() }
+    }
+
+    #[test]
+    fn celebration_follows_global_unless_overridden() {
+        let r = interval(8, 0);
+        assert!(celebrate_on(&r, true));
+        assert!(!celebrate_on(&r, false));
+        let own = Reminder { celebrate_override: true, celebrate: true, ..interval(8, 0) };
+        assert!(celebrate_on(&own, false));
+        let off = Reminder { celebrate_override: true, celebrate: false, ..interval(8, 0) };
+        assert!(!celebrate_on(&off, true));
     }
 
     #[test]

@@ -30,6 +30,8 @@
     soundVolume: 60,
     autostart: false,
     language: 'auto',
+    theme: 'auto',
+    celebrate: true,
   })
   let monitors = $state([])
   let toast = $state({ text: '', kind: 'ok', show: false })
@@ -227,7 +229,7 @@
   const blankReminder = () => ({
     id: crypto.randomUUID(), kind: 'interval', enabled: true, title: '', body: '', icon: '',
     intervalMin: 60, time: '09:00', days: [], date: '', snoozeMin: 10, lastFired: '', done: false,
-    actionLabel: '', goal: 0, awayOverride: false, archiveOverride: false, archiveDays: 30, posOverride: false, posX: 1, posY: 1, monitor: 'cursor', awayDetect: true, idleMin: 5, count: 0, countDate: '',
+    actionLabel: '', goal: 0, celebrateOverride: false, celebrate: true, awayOverride: false, archiveOverride: false, archiveDays: 30, posOverride: false, posX: 1, posY: 1, monitor: 'cursor', awayDetect: true, idleMin: 5, count: 0, countDate: '',
   })
   function openNew() {
     editing = blankReminder()
@@ -497,7 +499,9 @@
       <ReminderEditor item={editing} isNew={editingNew} onsave={saveOne} oncancel={() => go('main')} ondelete={deleteOne} ontest={testOne} />
     {:else if view === 'settings'}
     <TopBar title={t('details')} onback={() => go('main')} />
-    <section class="card">
+
+    <h2 class="group-title">{t('groupRemind')}</h2>
+    <section class="card raise">
       <div class="row-head">
         <div>
           <div class="label">{t('awayDetect')}</div>
@@ -522,20 +526,7 @@
           {/each}
         </div>
       {/if}
-    </section>
-
-    <section class="card raise">
-      <div class="row-head">
-        <div>
-          <div class="label">{t('reminderPos')}</div>
-          <div class="sub">{t('reminderPosSub')}</div>
-        </div>
-        <button class="ghost small" onclick={preview}>{t('preview')}</button>
-      </div>
-      <PositionPicker bind:x={settings.posX} bind:y={settings.posY} bind:monitor={settings.monitor} {monitors} />
-    </section>
-
-    <section class="card">
+      <div class="divider"></div>
       <div class="row-head">
         <div>
           <div class="label">{t('fullscreenDnd')}</div>
@@ -547,15 +538,26 @@
       <div class="divider"></div>
       <div class="row-head">
         <div>
-          <div class="label">{t('autostart')}</div>
-          <div class="sub">{t('autostartSub')}</div>
+          <div class="label">{t('archiveDelete')}</div>
+          <div class="sub">{t('archiveDeleteSub')}</div>
         </div>
-        <button class="switch" class:on={settings.autostart} role="switch" aria-checked={settings.autostart}
-          aria-label={t('autostart')} onclick={() => (settings.autostart = !settings.autostart)}><i></i></button>
+        <div class="lang-sel">
+          <Select label={t('archiveDelete')} value={String(settings.archiveDays)} options={ARCHIVE_OPTIONS} onchange={(v) => (settings.archiveDays = Number(v))} />
+        </div>
       </div>
     </section>
 
+    <h2 class="group-title">{t('groupPopup')}</h2>
     <section class="card raise">
+      <div class="row-head">
+        <div>
+          <div class="label">{t('reminderPos')}</div>
+          <div class="sub">{t('reminderPosSub')}</div>
+        </div>
+        <button class="ghost small" onclick={preview}>{t('preview')}</button>
+      </div>
+      <PositionPicker bind:x={settings.posX} bind:y={settings.posY} bind:monitor={settings.monitor} {monitors} />
+      <div class="divider"></div>
       <div class="row-head">
         <div>
           <div class="label">{t('soundLabel')}</div>
@@ -581,9 +583,28 @@
         </div>
         <button class="ghost small snd-test" onclick={playSound}>{t('soundTest')}</button>
       {/if}
+      <div class="divider"></div>
+      <div class="row-head">
+        <div>
+          <div class="label">{t('partyLabel')}</div>
+          <div class="sub">{t('partySub')}</div>
+        </div>
+        <button class="ghost small party-preview" onclick={() => invoke('preview_celebration')}>{t('preview')}</button>
+        <button class="switch" class:on={settings.celebrate} role="switch" aria-checked={settings.celebrate}
+          aria-label={t('partyLabel')} onclick={() => (settings.celebrate = !settings.celebrate)}><i></i></button>
+      </div>
     </section>
 
-    <section class="card">
+    <h2 class="group-title">{t('groupLook')}</h2>
+    <section class="card raise">
+      <div class="label">{t('theme')}</div>
+      <div class="sub">{t('themeSub')}</div>
+      <div class="seg tight">
+        {#each ['auto', 'light', 'dark'] as k}
+          <button class:on={settings.theme === k} onclick={() => (settings.theme = k)}>{t('theme_' + k)}</button>
+        {/each}
+      </div>
+      <div class="divider"></div>
       <div class="label">{t('fontSize')}</div>
       <div class="sub">{t('fontSizeSub')}</div>
       <div class="seg tight">
@@ -591,21 +612,7 @@
           <button class:on={fontSize === k} onclick={() => { fontSize = k; localStorage.setItem('fontSize', k) }}>{t('size_' + k)}</button>
         {/each}
       </div>
-    </section>
-
-    <section class="card raise">
-      <div class="row-head">
-        <div>
-          <div class="label">{t('archiveDelete')}</div>
-          <div class="sub">{t('archiveDeleteSub')}</div>
-        </div>
-        <div class="lang-sel">
-          <Select label={t('archiveDelete')} value={String(settings.archiveDays)} options={ARCHIVE_OPTIONS} onchange={(v) => (settings.archiveDays = Number(v))} />
-        </div>
-      </div>
-    </section>
-
-    <section class="card raise">
+      <div class="divider"></div>
       <div class="row-head">
         <div>
           <div class="label">{t('language')}</div>
@@ -617,7 +624,17 @@
       </div>
     </section>
 
-    <section class="card">
+    <h2 class="group-title">{t('groupSystem')}</h2>
+    <section class="card raise">
+      <div class="row-head">
+        <div>
+          <div class="label">{t('autostart')}</div>
+          <div class="sub">{t('autostartSub')}</div>
+        </div>
+        <button class="switch" class:on={settings.autostart} role="switch" aria-checked={settings.autostart}
+          aria-label={t('autostart')} onclick={() => (settings.autostart = !settings.autostart)}><i></i></button>
+      </div>
+      <div class="divider"></div>
       <div class="row-head">
         <div>
           <div class="label">{t('softwareUpdate')}</div>
@@ -667,6 +684,19 @@
           <div class="big" class:long={usage + elapsed() >= 3600}>{clock(usage + elapsed())}</div>
           <div class="unit">{t('atPc')}</div>
         </div>
+      </div>
+      <!-- 快捷开关：离开判定、全屏免打扰（和详细设置里的是同一项；离开时长仍在详细设置里改） -->
+      <div class="quick-row">
+      <button class="away-quick" role="switch" aria-checked={settings.awayDetect} title={t('awayDetectSub')}
+        onclick={() => (settings.awayDetect = !settings.awayDetect)}>
+        <span>{t('awayLabel')}{#if settings.awayDetect}<small> · {t('minutesN', { n: settings.idleThresholdMin })}</small>{/if}</span>
+        <span class="switch" class:on={settings.awayDetect} aria-hidden="true"><i></i></span>
+      </button>
+      <button class="away-quick" role="switch" aria-checked={settings.fullscreenDnd} title={t('fullscreenDndSub')}
+        onclick={() => (settings.fullscreenDnd = !settings.fullscreenDnd)}>
+        <span>{t('fullscreenDnd')}</span>
+        <span class="switch" class:on={settings.fullscreenDnd} aria-hidden="true"><i></i></span>
+      </button>
       </div>
     </section>
 
@@ -786,6 +816,7 @@
     box-shadow: 0 2px 6px rgba(0,0,0,0.28); transition: transform 0.15s; }
   .vol input:active::-webkit-slider-thumb { transform: scale(1.15); }
   .lang-sel { width: 150px; flex: none; }
+  .party-preview { flex: none; margin-left: auto; }
   .content.fill { height: 100%; }
   .content.fill .reminders { flex: 1 1 0; min-height: 170px; display: flex; flex-direction: column; }
   .r-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 -8px; padding: 0 8px; scrollbar-width: none; }
@@ -846,6 +877,15 @@
     border: 3px solid color-mix(in srgb, #fff 70%, transparent);
     box-shadow: 0 10px 30px rgba(61, 123, 255, 0.18), inset 0 2px 10px rgba(255, 255, 255, 0.8); }
   .bubble.idle { opacity: 0.7; filter: grayscale(0.6); }
+  .quick-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+  .away-quick { display: flex; align-items: center; gap: 8px; padding: 4px 5px 4px 12px; border-radius: 999px;
+    font-size: 12.5px; background: var(--chip); transition: background 0.15s; }
+  .away-quick:hover { background: var(--chip-hover); }
+  .away-quick small { font-size: inherit; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+  /* 胶囊里用小一号的开关 */
+  .away-quick .switch { width: 32px; height: 19px; }
+  .away-quick .switch i { width: 15px; height: 15px; top: 2px; left: 2px; }
+  .away-quick .switch.on i { transform: translateX(13px); }
   .water { position: absolute; inset: 0; transform: translateY(calc((1 - var(--lvl)) * 100%)); transition: transform 1s linear; }
   .water::before, .water::after { content: ''; position: absolute; left: 50%; top: -20px; width: 440px; height: 440px; margin-left: -220px;
     animation: wave 11s linear infinite; }
@@ -857,6 +897,14 @@
   .readout { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .big { font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
   .big.long { font-size: 36px; }
+  /* 数字用主题蓝渐变；比按钮的蓝深一点，压在水面上也看得清 */
+  .big { background: linear-gradient(160deg, #2456d6, #1a8fd8); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  @media (prefers-color-scheme: dark) {
+    .big { background-image: linear-gradient(160deg, #b8d0ff, #7ee3f5); }
+    /* 深色下水泡底色跟着压暗，不然是一团灰白，浅色数字看不清 */
+    .bubble { background: linear-gradient(160deg, rgba(120, 165, 255, 0.16), rgba(34, 211, 238, 0.06));
+      border-color: rgba(160, 195, 255, 0.22); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 2px 10px rgba(160, 195, 255, 0.14); }
+  }
   .unit { margin-top: 8px; font-size: 12.5px; color: var(--text); opacity: 0.8; }
   .r-count { flex: none; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; background: var(--chip); }
   .r-count b { min-width: 34px; text-align: center; font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -890,13 +938,15 @@
   .seg button { flex: 1; padding: 7px 0; border-radius: 9px; font-size: 13px; color: var(--text-soft); transition: all 0.15s; }
   .seg button.on { background: var(--card); color: var(--text); font-weight: 650; box-shadow: 0 1px 4px rgba(31, 62, 120, 0.12); }
 
+  .group-title { margin: 2px 4px -6px; font-size: 12px; line-height: 1.4; font-weight: 650; letter-spacing: 0.4px; color: var(--text-soft); }
   .card.raise { position: relative; z-index: 5; }
   .card.raise:has(:global(.select.open)) { z-index: 30; } /* 下拉打开时，所在卡片盖到后面所有卡片之上 */ /* 让下拉菜单盖在后面的卡片之上 */
   .card { flex: none; background: var(--card); border: 1px solid var(--card-border); border-radius: 16px;
     box-shadow: var(--card-shadow); padding: 14px 16px; backdrop-filter: blur(14px); }
   .row-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .sub-row { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; }
-  .divider { height: 1px; background: var(--card-border); margin: 12px 0; opacity: 0.8; }
+  /* 用边框画线：边框会对齐到整数物理像素；用色块的话，放大字号或系统缩放时会有粗有细 */
+  .divider { height: 0; border-top: 1px solid var(--track); margin: 12px 0; }
   .label { font-size: 14px; font-weight: 600; }
   .sub { font-size: 12px; color: var(--text-soft); }
   .row-head .sub { margin-top: 2px; }

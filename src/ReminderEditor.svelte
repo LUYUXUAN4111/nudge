@@ -59,6 +59,7 @@
     days: r.kind === 'daily' ? r.days : [],
     date: r.kind === 'once' ? r.date : '',
     goal: r.kind === 'interval' ? Math.max(0, Math.min(50, Number(r.goal) || 0)) : 0,
+    celebrateOverride: r.kind === 'interval' && r.celebrateOverride,
     awayOverride: r.kind === 'interval' && r.awayOverride,
     idleMin: Number(r.idleMin) || 5,
     posOverride: r.posOverride,
@@ -176,6 +177,20 @@
             <button class:on={Number(r.goal) === m} onclick={() => (r.goal = m)}>{t('timesN', { n: m })}</button>
           {/each}
         </div>
+        <div class="party-head">
+          <span class="lab">{t('partyLabel')}</span>
+          <button class="party-preview" onclick={() => invoke('preview_celebration', { title: r.title.trim() || null, goal: Number(r.goal) || null })}>{t('preview')}</button>
+        </div>
+        <div class="seg tight">
+          <button class:on={!r.celebrateOverride} onclick={() => (r.celebrateOverride = false)}>{t('awayGlobal')}</button>
+          <button class:on={r.celebrateOverride} onclick={() => (r.celebrateOverride = true)}>{t('awayOwn')}</button>
+        </div>
+        {#if r.celebrateOverride}
+          <div class="line mt">
+            <span class="sub">{t('partyEnable')}</span>
+            <button class="switch" class:on={r.celebrate} role="switch" aria-checked={r.celebrate} aria-label={t('partyEnable')} onclick={() => (r.celebrate = !r.celebrate)}><i></i></button>
+          </div>
+        {/if}
       {/if}
     </section>
 
@@ -310,6 +325,9 @@
 
   .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .line.mt { margin-top: 12px; }
+  .party-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--track); }
+  .party-preview { flex: none; padding: 5px 14px; border-radius: 999px; font-size: 12.5px; background: var(--chip); transition: background 0.15s; }
+  .party-preview:hover { background: var(--chip-hover); }
   .pick { padding: 6px 10px; font-size: 14px; }
 
   .switch { position: relative; width: 44px; height: 26px; border-radius: 999px; background: var(--track); transition: background 0.2s; flex: none; }
