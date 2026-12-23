@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h} h`,
   durHM: ({ h, m }) => `${h} h ${m} min`,
   durM: ({ m }) => `${m} min`,
+  awayNow: 'Absent',
+  awayNowSub: 'Minuteur remis à zéro',
   atPc: "Devant l'ordinateur depuis",
   tabAll: 'Tous',
   emptyTab: "Aucun rappel de ce type pour l'instant",

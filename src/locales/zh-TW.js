@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h} 小時`,
   durHM: ({ h, m }) => `${h} 小時 ${m} 分`,
   durM: ({ m }) => `${m} 分鐘`,
+  awayNow: '離開中',
+  awayNowSub: '計時已歸零',
   atPc: '已連續在電腦前',
   tabAll: '全部',
   emptyTab: '這一類還沒有提醒',

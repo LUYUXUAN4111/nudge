@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h}시간`,
   durHM: ({ h, m }) => `${h}시간 ${m}분`,
   durM: ({ m }) => `${m}분`,
+  awayNow: '자리 비움',
+  awayNowSub: '타이머가 초기화됨',
   atPc: '컴퓨터 앞 연속 사용',
   tabAll: '전체',
   emptyTab: '이 종류의 알림이 아직 없습니다',

@@ -17,6 +17,8 @@
   --accent-2: #22d3ee;
   --accent-grad: linear-gradient(135deg, #3d7bff, #22b8f0);
   --ok: #17a673;
+  --switch-on: var(--accent-grad);
+  --switch-knob: #fff;
   --menu-bg: rgba(255, 255, 255, 0.94);
   color-scheme: light;
 }
@@ -34,6 +36,9 @@
     --chip-hover: rgba(120, 165, 255, 0.24);
     --track: rgba(255, 255, 255, 0.18);
     --ok: #3ddc97;
+    /* 深色下开关打开时压低亮度，不在暗底上刺眼 */
+    --switch-on: linear-gradient(135deg, #34589f, #2b7593);
+    --switch-knob: #dbe6fb;
     --menu-bg: rgba(26, 36, 60, 0.94);
     color-scheme: dark;
   }

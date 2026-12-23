@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     sync::Mutex,
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,27 @@ use tauri_plugin_updater::UpdaterExt;
 /// 检查更新的 GitHub 仓库，格式 "用户名/仓库名"。留空表示尚未配置，设置页会提示。
 /// 程序会读取 https://github.com/<仓库>/releases/latest/download/latest.json 来判断有没有新版本。
 const UPDATE_REPO: &str = "LUYUXUAN4111/nudge";
+
+/// 更新源：直连 GitHub，以及国内访问不了时备用的公共加速代理（加在 GitHub 地址前面）。
+/// 代理是第三方服务，随时可能失效；更新包有签名校验，经过代理也没法被篡改。
+const UPDATE_MIRRORS: [&str; 3] = ["", "https://gh-proxy.com/", "https://ghproxy.net/"];
+/// 单个源下载安装包的最长时间（秒），超时就换下一个源
+const DOWNLOAD_TIMEOUT_SECS: u64 = 120;
+
+/// 把 GitHub 地址换成走指定的源
+fn mirrored(mirror: usize, url: &str) -> String {
+    format!("{}{url}", UPDATE_MIRRORS[mirror])
+}
+
+/// 尝试各个源的顺序：先用检查更新时连通的那个，其余按原顺序
+fn mirror_order(first: usize) -> impl Iterator<Item = usize> {
+    std::iter::once(first).chain((0..UPDATE_MIRRORS.len()).filter(move |i| *i != first))
+}
+
+/// "发现新版本"弹窗用的提醒 id（不在提醒列表里）
+const UPDATE_ID: &str = "__update__";
+/// 新版本弹窗点"稍后"之后隔多久再弹（分钟）
+const UPDATE_SNOOZE_MIN: u64 = 60;
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase", default)]
@@ -176,6 +197,49 @@ impl Default for Reminder {
     }
 }
 
+/// "发现新版本"弹窗：同一个版本只主动弹一次，点"稍后"的过一阵再弹
+#[derive(Default)]
+struct UpdatePopup {
+    version: String,
+    /// 该弹出的时间（unix 秒）；None 表示没有待弹的
+    due: Option<u64>,
+}
+
+impl UpdatePopup {
+    fn found(&mut self, version: &str, now: u64) {
+        if self.version != version {
+            self.version = version.into();
+            self.due = Some(now);
+        }
+    }
+
+    fn snooze(&mut self, now: u64) {
+        self.due = Some(now + UPDATE_SNOOZE_MIN * 60);
+    }
+
+    /// 到点且没有被全屏免打扰压着时，取出要弹的版本号
+    fn take_due(&mut self, now: u64, dnd: bool) -> Option<String> {
+        if dnd || !self.due.is_some_and(|at| now >= at) {
+            return None;
+        }
+        self.due = None;
+        Some(self.version.clone())
+    }
+}
+
+fn update_fire(l: &str, version: &str) -> Fire {
+    Fire {
+        id: UPDATE_ID.into(),
+        title: format!("{} v{version}", trk(l, "updTitle", "发现新版本", "New version")),
+        body: trk(l, "updBody", "下载安装后程序会自动重启", "The app restarts after installing").into(),
+        icon: "🎁".into(),
+        snooze_min: UPDATE_SNOOZE_MIN,
+        action_label: trk(l, "updAction", "立即更新", "Update now").into(),
+        why: String::new(),
+        pos: None,
+    }
+}
+
 /// 要弹出的一条提醒
 #[derive(Clone)]
 struct Fire {
@@ -221,6 +285,10 @@ struct CustomRt {
 struct AppState {
     /// 已连续在电脑前的秒数（无操作超过全局阈值或锁屏就清零）
     at_pc: Mutex<u64>,
+    /// 用户现在是否算离开（按全局离开判定），首页据此显示"离开中"
+    away: Mutex<bool>,
+    /// 新版本弹窗的状态
+    update_popup: Mutex<UpdatePopup>,
     reminders: Mutex<Vec<Reminder>>,
     rt: Mutex<CustomRt>,
     /// 弹窗只有一个：多条提醒同时到点时排队，一条关掉再弹下一条
@@ -229,7 +297,8 @@ struct AppState {
     custom_open: Mutex<Option<String>>,
     settings: Mutex<Settings>,
     /// 最近一次检查到的新版本（等用户确认后再下载安装）
-    pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
+    /// 第二项是检查时连通的更新源下标
+    pending_update: Mutex<Option<(tauri_plugin_updater::Update, usize)>>,
     /// 托盘图标和菜单项：切换语言时要刷新文字
     tray_ui: Mutex<Option<TrayUi>>,
 }
@@ -809,9 +878,23 @@ fn effective_idle(raw_idle: u64, fullscreen: bool) -> u64 {
     if fullscreen { 0 } else { raw_idle }
 }
 
+/// 下一次检查该在什么时候。按固定节拍推进而不是每次睡 1 秒：后者每轮会多出检查本身的耗时，
+/// 累积起来计时越走越慢。落后太多（比如电脑刚从睡眠中醒来）就从现在重新起步，不补算。
+fn next_tick(prev: Instant, now: Instant) -> Instant {
+    let next = prev + Duration::from_secs(1);
+    if now.saturating_duration_since(next) > Duration::from_secs(5) { now } else { next }
+}
+
+/// 全局离开判定下，用户现在是否算离开
+fn is_user_away(g_away: bool, g_limit_secs: u64, idle_secs: u64, locked: bool) -> bool {
+    g_away && (idle_secs >= g_limit_secs || locked)
+}
+
 fn start_timer(app: AppHandle) {
+    let mut deadline = Instant::now();
     thread::spawn(move || loop {
-        thread::sleep(Duration::from_secs(1));
+        deadline = next_tick(deadline, Instant::now());
+        thread::sleep(deadline.saturating_duration_since(Instant::now()));
         let (monitoring, g_away, g_limit, fullscreen_dnd) = {
             let st = app.state::<AppState>();
             let s = st.settings.lock().unwrap();
@@ -823,11 +906,19 @@ fn start_timer(app: AppHandle) {
         let dnd = fullscreen_dnd && fullscreen;
         {
             let st = app.state::<AppState>();
+            let away = is_user_away(g_away, g_limit, idle, locked);
+            *st.away.lock().unwrap() = away;
             let mut c = st.at_pc.lock().unwrap();
-            *c = if idle >= g_limit || locked { 0 } else { *c + 1 };
+            *c = if away { 0 } else { *c + 1 };
         }
         tick_custom(&app, monitoring, g_away, g_limit, idle, locked, dnd);
+        let update = app.state::<AppState>().update_popup.lock().unwrap().take_due(now_epoch(), dnd);
+        if let Some(v) = update {
+            fire_custom(&app, update_fire(lang(&app), &v));
+        }
         pump_queue(&app);
+        // 界面跟着这个节拍刷新，不自己另外计时，数字才不会跳
+        let _ = app.emit("tick", ());
     });
 }
 
@@ -837,7 +928,15 @@ fn dismiss_reminder(app: AppHandle, state: State<AppState>, snooze: bool, previe
     let rid = rid.unwrap_or_default();
     if preview != Some(true) && !rid.is_empty() {
         *state.custom_open.lock().unwrap() = None;
-        if snooze {
+        if rid == UPDATE_ID {
+            if snooze {
+                state.update_popup.lock().unwrap().snooze(now_epoch());
+            } else {
+                // 打开主窗口让用户看到下载进度，由界面走和横幅按钮相同的安装流程
+                show_main(&app);
+                let _ = app.emit("install-update", ());
+            }
+        } else if snooze {
             let mins = state.reminders.lock().unwrap().iter().find(|r| r.id == rid).map(|r| r.snooze_min);
             if let Some(m) = mins {
                 state.rt.lock().unwrap().snoozed.insert(rid, now_epoch() + m.max(1) * 60);
@@ -997,16 +1096,26 @@ async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
     if UPDATE_REPO.trim().is_empty() {
         return Err("not_configured".into());
     }
-    let url = tauri::Url::parse(&format!("https://github.com/{UPDATE_REPO}/releases/latest/download/latest.json"))
-        .map_err(|e| e.to_string())?;
-    let updater = app
-        .updater_builder()
-        .endpoints(vec![url])
-        .map_err(|e| e.to_string())?
-        .timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let found = updater.check().await.map_err(|e| e.to_string())?;
+    let manifest = format!("https://github.com/{UPDATE_REPO}/releases/latest/download/latest.json");
+    // 逐个源尝试，第一个能读到版本清单的为准
+    let mut result = Err(String::new());
+    let mut mirror = 0;
+    for i in 0..UPDATE_MIRRORS.len() {
+        let url = tauri::Url::parse(&mirrored(i, &manifest)).map_err(|e| e.to_string())?;
+        let updater = app
+            .updater_builder()
+            .endpoints(vec![url])
+            .map_err(|e| e.to_string())?
+            .timeout(Duration::from_secs(15))
+            .build()
+            .map_err(|e| e.to_string())?;
+        result = updater.check().await.map_err(|e| e.to_string());
+        if result.is_ok() {
+            mirror = i;
+            break;
+        }
+    }
+    let found = result?;
     let info = match &found {
         Some(u) => UpdateInfo {
             available: true,
@@ -1016,7 +1125,7 @@ async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
         },
         None => UpdateInfo { available: false, current, version: String::new(), notes: String::new() },
     };
-    *app.state::<AppState>().pending_update.lock().unwrap() = found;
+    *app.state::<AppState>().pending_update.lock().unwrap() = found.map(|u| (u, mirror));
     Ok(info)
 }
 
@@ -1024,28 +1133,44 @@ async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
 /// 更新包的签名会用内置公钥校验，校验不过不会安装。
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
-    let update = app
+    let (update, first) = app
         .state::<AppState>()
         .pending_update
         .lock()
         .unwrap()
         .clone()
         .ok_or(tr(lang(&app), "没有可安装的新版本，请先检查更新", "No update to install. Check for updates first."))?;
-    let mut downloaded: u64 = 0;
-    let progress_app = app.clone();
-    let finish_app = app.clone();
-    update
-        .download_and_install(
-            move |chunk, total| {
-                downloaded += chunk as u64;
-                let _ = progress_app.emit("update-progress", UpdateProgress { downloaded, total, finished: false });
-            },
-            move || {
-                let _ = finish_app.emit("update-progress", UpdateProgress { downloaded: 0, total: None, finished: true });
-            },
-        )
-        .await
-        .map_err(|e| e.to_string())?;
+    // 版本清单里的下载地址指向 GitHub；下载失败（连不上、超时、内容校验不过）就换下一个源
+    let origin = update.download_url.to_string();
+    let mut error = String::new();
+    for i in mirror_order(first) {
+        let mut attempt = update.clone();
+        attempt.download_url = tauri::Url::parse(&mirrored(i, &origin)).map_err(|e| e.to_string())?;
+        attempt.timeout = Some(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS));
+        let mut downloaded: u64 = 0;
+        let progress_app = app.clone();
+        let result = attempt
+            .download(
+                move |chunk, total| {
+                    downloaded += chunk as u64;
+                    let _ = progress_app.emit("update-progress", UpdateProgress { downloaded, total, finished: false });
+                },
+                || {},
+            )
+            .await;
+        match result {
+            Ok(bytes) => {
+                let _ = app.emit("update-progress", UpdateProgress { downloaded: 0, total: None, finished: true });
+                attempt.install(bytes).map_err(|e| e.to_string())?;
+                error.clear();
+                break;
+            }
+            Err(e) => error = e.to_string(),
+        }
+    }
+    if !error.is_empty() {
+        return Err(error);
+    }
     // Windows 上安装程序启动后会自动退出并重启应用；macOS/Linux 需要自己重启
     app.restart();
 }
@@ -1235,10 +1360,17 @@ fn eta_of(r: &Reminder, today: &str, minute: u32, wd: u8, active: u64, snooze_at
     }
 }
 
+#[derive(Serialize)]
+struct Usage {
+    /// 已连续在电脑前的秒数
+    secs: u64,
+    away: bool,
+}
+
 /// 已连续在电脑前操作了多少秒
 #[tauri::command]
-fn usage_secs(state: State<AppState>) -> u64 {
-    *state.at_pc.lock().unwrap()
+fn usage_secs(state: State<AppState>) -> Usage {
+    Usage { secs: *state.at_pc.lock().unwrap(), away: *state.away.lock().unwrap() }
 }
 
 #[tauri::command]
@@ -1280,6 +1412,12 @@ fn preview_sound(sound: String, volume: u32) {
     if sound::NAMES.contains(&sound.as_str()) {
         sound::play(&sound, volume.min(100));
     }
+}
+
+/// 界面静默检查到新版本时调用
+#[tauri::command]
+fn notify_update(state: State<AppState>, version: String) {
+    state.update_popup.lock().unwrap().found(&version, now_epoch());
 }
 
 #[tauri::command]
@@ -1330,6 +1468,7 @@ pub fn run() {
             reminder_etas,
             preview_sound,
             preview_celebration,
+            notify_update,
             usage_secs
         ])
         .on_window_event(|window, event| {
@@ -1435,6 +1574,50 @@ mod tests {
         assert!(celebrate_on(&own, false));
         let off = Reminder { celebrate_override: true, celebrate: false, ..interval(8, 0) };
         assert!(!celebrate_on(&off, true));
+    }
+
+    #[test]
+    fn update_sources_fall_back_in_order() {
+        let url = "https://github.com/a/b/releases/download/v1/x.exe";
+        assert_eq!(mirrored(0, url), url);
+        assert_eq!(mirrored(1, url), format!("https://gh-proxy.com/{url}"));
+        assert!(tauri::Url::parse(&mirrored(2, url)).unwrap().as_str().ends_with(url));
+        assert_eq!(mirror_order(0).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!(mirror_order(2).collect::<Vec<_>>(), [2, 0, 1]);
+    }
+
+    #[test]
+    fn update_popup_shows_once_per_version() {
+        let mut p = UpdatePopup::default();
+        p.found("0.2.0", 100);
+        assert_eq!(p.take_due(100, true), None); // 全屏时压着
+        assert_eq!(p.take_due(101, false).as_deref(), Some("0.2.0"));
+        p.found("0.2.0", 200); // 下一次定时检查发现同一版本：不再打扰
+        assert_eq!(p.take_due(200, false), None);
+        p.snooze(200);
+        assert_eq!(p.take_due(200 + 3599, false), None);
+        assert_eq!(p.take_due(200 + 3600, false).as_deref(), Some("0.2.0"));
+        p.found("0.3.0", 5000);
+        assert_eq!(p.take_due(5000, false).as_deref(), Some("0.3.0"));
+    }
+
+    #[test]
+    fn timer_keeps_a_steady_beat() {
+        let t = Instant::now();
+        let s = Duration::from_secs;
+        // 检查耗时不会累积：下一拍仍按上一拍 +1 秒
+        assert_eq!(next_tick(t, t + Duration::from_millis(30)), t + s(1));
+        // 短暂卡顿：节拍不变，随后立刻补上
+        assert_eq!(next_tick(t, t + s(3)), t + s(1));
+        // 睡眠唤醒：从现在重新起步
+        assert_eq!(next_tick(t, t + s(3600)), t + s(3600));
+    }
+
+    #[test]
+    fn home_timer_respects_the_away_switch() {
+        assert!(is_user_away(true, 300, 300, false));
+        assert!(is_user_away(true, 300, 0, true));
+        assert!(!is_user_away(false, 300, 9999, true));
     }
 
     #[test]

@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h} h`,
   durHM: ({ h, m }) => `${h} h ${m} min`,
   durM: ({ m }) => `${m} min`,
+  awayNow: 'Ausente',
+  awayNowSub: 'Temporizador reiniciado',
   atPc: 'Frente al ordenador desde hace',
   tabAll: 'Todos',
   emptyTab: 'Aún no hay avisos de este tipo',

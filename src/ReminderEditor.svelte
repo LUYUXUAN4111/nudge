@@ -317,7 +317,8 @@
   textarea { line-height: 1.5; }
 
   .icons { display: flex; flex-wrap: wrap; gap: 6px; }
-  .icons button { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; font-size: 18px; background: var(--chip);
+  /* padding: 0 —— 按钮默认左右各 6px 内边距，emoji 比剩下的空间宽，会整体偏右 */
+  .icons button { padding: 0; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; font-size: 18px; background: var(--chip);
     border: 1.5px solid transparent; transition: all 0.15s; }
   .icons button:hover { background: var(--chip-hover); }
   .icons button.on { border-color: var(--accent); background: var(--card); }
@@ -331,9 +332,9 @@
   .pick { padding: 6px 10px; font-size: 14px; }
 
   .switch { position: relative; width: 44px; height: 26px; border-radius: 999px; background: var(--track); transition: background 0.2s; flex: none; }
-  .switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  .switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--switch-knob);
     box-shadow: 0 2px 6px rgba(0,0,0,0.25); transition: transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1); }
-  .switch.on { background: var(--accent-grad); }
+  .switch.on { background: var(--switch-on); }
   .switch.on i { transform: translateX(18px); }
 
   .stepper { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-soft); }

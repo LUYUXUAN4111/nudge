@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h} 時間`,
   durHM: ({ h, m }) => `${h} 時間 ${m} 分`,
   durM: ({ m }) => `${m} 分`,
+  awayNow: '離席中',
+  awayNowSub: 'タイマーはリセットされました',
   atPc: 'パソコンを連続使用中',
   tabAll: 'すべて',
   emptyTab: 'この種類のリマインドはまだありません',

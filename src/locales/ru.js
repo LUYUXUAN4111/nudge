@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h} ч`,
   durHM: ({ h, m }) => `${h} ч ${m} мин`,
   durM: ({ m }) => `${m} мин`,
+  awayNow: 'Вас нет',
+  awayNowSub: 'Таймер сброшен',
   atPc: 'За компьютером подряд',
   tabAll: 'Все',
   emptyTab: 'Напоминаний этого типа пока нет',

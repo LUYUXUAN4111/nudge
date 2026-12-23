@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h} Std.`,
   durHM: ({ h, m }) => `${h} Std. ${m} Min.`,
   durM: ({ m }) => `${m} Min.`,
+  awayNow: 'Abwesend',
+  awayNowSub: 'Timer zurückgesetzt',
   atPc: 'Ununterbrochen am Computer seit',
   tabAll: 'Alle',
   emptyTab: 'Noch keine Erinnerungen dieser Art',

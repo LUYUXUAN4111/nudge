@@ -152,6 +152,8 @@ export default {
   durH: ({ h }) => `${h} h`,
   durHM: ({ h, m }) => `${h} h ${m} min`,
   durM: ({ m }) => `${m} min`,
+  awayNow: 'Ausente',
+  awayNowSub: 'Temporizador reposto',
   atPc: 'No computador há',
   tabAll: 'Todos',
   emptyTab: 'Ainda não há lembretes deste tipo',

@@ -114,13 +114,17 @@
       winFocused = payload
       if (payload) loadEtas()
     })
-    etaTimer = setInterval(loadEtas, 3000)
-    tickTimer = setInterval(() => (nowMs = Date.now()), 1000)
+    unlistenTick = await listen('tick', loadEtas) // 后端每走一秒通知一次，界面的计时全部以它为准
     ready = true
     // 托盘菜单里切换监测开关时，设置页同步刷新
     unlisten = await listen('settings-changed', reload)
     unlistenReminders = await listen('reminders-changed', loadReminders) // 一次性提醒触发后状态会变
     getVersion().then((v) => (upd.current = v)).catch(() => {})
+    // 新版本弹窗里点了"立即更新"
+    unlistenInstall = await listen('install-update', () => {
+      go('main')
+      installUpdate()
+    })
     unlistenProgress = await listen('update-progress', ({ payload }) => {
       if (payload.finished) {
         upd.phase = 'installing'
@@ -139,9 +143,9 @@
     unlistenFocus?.()
     unlistenReminders?.()
     unlistenProgress?.()
+    unlistenInstall?.()
     clearTimeout(updTimer)
-    clearInterval(etaTimer)
-    clearInterval(tickTimer)
+    unlistenTick?.()
     clearInterval(updInterval)
     resizeObs?.disconnect()
     thumbObs?.disconnect()
@@ -271,12 +275,12 @@
     return t('sumDaily', { days, time: r.time })
   }
   // 间隔提醒的说明：带上今日目标是否已达成
-  // 距下次提醒还有多久：后端每 3 秒同步一次，中间在本地按秒走字，所以倒计时是连续跳动的
+  // 距下次提醒还有多久：后端每走一秒通知一次，这里直接显示后端的值，不在本地另外推算
   let etas = $state({})
   let usage = $state(0) // 已连续在电脑前的秒数（同步值）
-  let syncedAt = $state(Date.now())
+  let away = $state(false) // 按离开判定，现在是否算离开
   let nowMs = $state(Date.now())
-  let etaTimer, tickTimer
+  let unlistenTick
   // 窗口没有焦点（藏在托盘、最小化、被别的窗口盖住）时暂停所有循环动画，省 CPU/GPU
   let winFocused = $state(true)
   let unlistenFocus
@@ -284,19 +288,18 @@
     try {
       const [e, u] = await Promise.all([invoke('reminder_etas'), invoke('usage_secs')])
       etas = e
-      usage = u
-      syncedAt = Date.now()
-      nowMs = syncedAt
+      usage = u.secs
+      away = u.away
+      nowMs = Date.now()
     } catch {}
   }
-  const elapsed = () => Math.max(0, Math.floor((nowMs - syncedAt) / 1000))
   const pad2 = (n) => String(n).padStart(2, '0')
   const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}` : `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`)
-  // 这条提醒当前剩余秒数（计时中的按本地时间递减，暂停的保持不动）
+  // 这条提醒当前剩余秒数
   function secsLeft(r) {
     const e = etas[r.id]
     if (!e || e.secs == null) return null
-    return e.state === 'running' ? Math.max(0, e.secs - elapsed()) : e.secs
+    return e.secs
   }
   function fmtDur(secs) {
     const m = Math.ceil(secs / 60)
@@ -322,7 +325,7 @@
     return Math.min(1, Math.max(0, 1 - s / (Math.max(1, r.intervalMin) * 60)))
   }
   // 水位：当前这一小时里已经过了多少，最高升到 55%
-  const waterLevel = $derived((((usage + elapsed()) % 3600) / 3600) * 0.55 + 0.04)
+  const waterLevel = $derived(((usage % 3600) / 3600) * 0.55 + 0.04)
   const soon = (r) => { const s = secsLeft(r); return etas[r.id]?.state === 'running' && s != null && s > 0 && s <= 60 }
   const sumLine = (r) => [summary(r), etaText(r)].filter(Boolean).join(' · ')
 
@@ -395,7 +398,7 @@
   // phase: idle 空闲 | checking 检查中 | uptodate 已是最新 | available 有新版本 | downloading 下载中
   //        | installing 安装中 | unconfigured 未配置更新源 | error 失败
   let upd = $state({ phase: 'idle', current: '', version: '', notes: '', message: '', downloaded: 0, total: null })
-  let updTimer, updInterval, unlistenProgress
+  let updTimer, updInterval, unlistenProgress, unlistenInstall
   const updPct = $derived(upd.total ? Math.min(100, Math.round((upd.downloaded / upd.total) * 100)) : 0)
   const updBusy = $derived(['checking', 'downloading', 'installing'].includes(upd.phase))
 
@@ -408,6 +411,8 @@
       upd.current = info.current
       if (info.available) {
         upd = { ...upd, phase: 'available', version: info.version, notes: info.notes, message: '' }
+        // 自动检查发现的新版本：像提醒一样弹窗告诉用户（手动检查时用户正看着设置页，不用弹）
+        if (!manual) invoke('notify_update', { version: info.version })
       } else if (manual) {
         upd = { ...upd, phase: 'uptodate', message: '' }
       } else if (upd.phase === 'checking') {
@@ -678,11 +683,16 @@
     {/if}
 
     <section class="hero" aria-live="off">
-      <div class="bubble" class:idle={usage === 0} style="--lvl:{waterLevel}">
+      <div class="bubble" class:idle={away || usage === 0} style="--lvl:{waterLevel}">
         <div class="water" aria-hidden="true"></div>
         <div class="readout">
-          <div class="big" class:long={usage + elapsed() >= 3600}>{clock(usage + elapsed())}</div>
-          <div class="unit">{t('atPc')}</div>
+          {#if away}
+            <div class="big away">{t('awayNow')}</div>
+            <div class="unit">{t('awayNowSub')}</div>
+          {:else}
+            <div class="big" class:long={usage >= 3600}>{clock(usage)}</div>
+            <div class="unit">{t('atPc')}</div>
+          {/if}
         </div>
       </div>
       <!-- 快捷开关：离开判定、全屏免打扰（和详细设置里的是同一项；离开时长仍在详细设置里改） -->
@@ -897,6 +907,7 @@
   .readout { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .big { font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
   .big.long { font-size: 36px; }
+  .big.away { max-width: 150px; font-size: 30px; line-height: 1.15; text-align: center; }
   /* 数字用主题蓝渐变；比按钮的蓝深一点，压在水面上也看得清 */
   .big { background: linear-gradient(160deg, #2456d6, #1a8fd8); -webkit-background-clip: text; background-clip: text; color: transparent; }
   @media (prefers-color-scheme: dark) {
@@ -967,9 +978,9 @@
   .chips button.on { background: var(--accent-grad); color: #fff; box-shadow: 0 4px 12px rgba(61,123,255,0.35); }
 
   .switch { position: relative; width: 44px; height: 26px; border-radius: 999px; background: var(--track); transition: background 0.2s; flex: none; }
-  .switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
+  .switch i { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--switch-knob);
     box-shadow: 0 2px 6px rgba(0,0,0,0.25); transition: transform 0.22s cubic-bezier(0.34, 1.4, 0.64, 1); }
-  .switch.on { background: var(--accent-grad); }
+  .switch.on { background: var(--switch-on); }
   .switch.on i { transform: translateX(18px); }
 
   /* 今日喝水进度 */
